@@ -37,6 +37,14 @@ There is one weight and no italic. `font-synthesis: none` stops the browser faki
 
 Caps are 8 pixels, x-height 5, descenders 3. The em is 12 pixels with the baseline 10 down, so at `line-height: 1` the baseline lands where Arial's or Archivo's does at the same size.
 
+### FalseType Mono
+
+`dist/FalseType-Mono.woff2` is the same font on a 6 pixel cell: half an em per character, like a 6x12 terminal font. Load it the same way under its own family name, `'FalseType Mono'`.
+
+It draws code ligatures for `->` `<-` `=>` `<=>` `==` `===` `!=` `!==` `>=` `<=`, each as wide as the characters it replaces. `font-variant-ligatures: none` turns them off.
+
+Box drawing, block elements and Braille fill the whole em, so they join between lines at `line-height: 1`.
+
 ## Build
 
 ```sh
@@ -44,17 +52,20 @@ npm install
 npm run build
 ```
 
-`build:sheet` turns `glyphs/extra-glyphs.mjs` plus the letters in `glyphs/sheet.png` into a sheet in code point order, and writes `glyphs/charset-preview@8x.png`. `build:font` traces the sheet into `dist/FalseType.otf` and `dist/FalseType.woff2`.
+`build:sheet` turns `glyphs/extra-glyphs.mjs` plus the letters in `glyphs/sheet.png` into a sheet in code point order, then adds the redraws in `glyphs/mono-glyphs.mjs` to make `glyphs/mono-sheet.png`. It writes `glyphs/charset-preview@8x.png` and `glyphs/mono-preview@8x.png`. `build:font` traces each sheet into `dist/`.
 
 ## Edit
 
 - Letters: edit `glyphs/sheet.png` at 1:1, then `npm run build:font`.
 - Everything else: `glyphs/extra-glyphs.mjs`. `EXTRA_GLYPHS` are bitmaps, rows top to bottom in an 11 row frame from the cap top, `#` for ink. `COMPOSED` builds accented letters from a base letter and a mark in `MARKS`. A bitmap in `EXTRA_GLYPHS` wins over a composed one. Then `npm run build`.
-- Check `glyphs/charset-preview@8x.png` before you commit.
+- Mono: `glyphs/mono-glyphs.mjs`. `MONO_GLYPHS` redraws anything wider than 5 columns and gives narrow letters serifs, in the same frame. Every other character takes its FalseType glyph, centred in the cell. Accented letters compose from the mono base. `MONO_LIGATURES` are bitmaps as wide as their sequence. `MONO_CELLS` generates box drawing, blocks and Braille over the whole em.
+- Check both previews before you commit.
 
 ## Charset
 
-Printable ASCII, Latin-1 letters plus Œ œ Š š Ž ž Č č Ÿ, curly quotes and dashes, `€ £ ¥ ¢`, arrows, checks, stars, hearts. No kerning yet.
+Printable ASCII, Latin-1 letters plus Œ œ Š š Ž ž Č č Ÿ, curly quotes and dashes, `€ £ ¥ ¢`, `≠ ≤ ≥ ≈ ≡ ∞ λ`, arrows, checks, stars, hearts. No kerning yet.
+
+FalseType Mono adds box drawing (light, heavy, double, rounded corners), block elements and shades, and all 256 Braille patterns.
 
 ## License
 
