@@ -73,11 +73,16 @@ const glyphName = (sequence) => {
   return parts.length === 1 ? parts[0] : `${parts.join('_')}.liga`
 }
 
+// FalseType's first commit, in Unix seconds. Fonts carry it as their created and modified dates, so a build of the same
+// sources gives the same bytes and CI can check `dist/` against them.
+const CREATED = Date.parse('2026-09-20T00:37:54Z') / 1000
+
 /**
- * Raise `post.isFixedPitch`, which opentype.js always writes as 0, and redo the checksums it
- * touches. macOS and Windows list a font as monospaced by this flag.
+ * Patch what opentype.js cannot set: `head.modified`, which it stamps with the build time, and
+ * `post.isFixedPitch`, which it always writes as 0 (macOS and Windows list a font as monospaced by
+ * it). Then redo the checksums.
  */
-const setFixedPitch = (otf) => {
+const patchTables = (otf, { fixedPitch }) => {
   const view = new DataView(otf.buffer, otf.byteOffset, otf.byteLength)
   const sum = (offset, length) => {
     let total = 0
@@ -93,11 +98,18 @@ const setFixedPitch = (otf) => {
       length: view.getUint32(entry + 12),
     })
   }
+  const checksum = (table) =>
+    view.setUint32(table.entry + 4, sum(table.offset, Math.ceil(table.length / 4) * 4))
+
   const post = tables.get('post')
-  view.setUint32(post.offset + 12, 1)
-  view.setUint32(post.entry + 4, sum(post.offset, Math.ceil(post.length / 4) * 4))
+  view.setUint32(post.offset + 12, fixedPitch ? 1 : 0)
+  checksum(post)
+
+  // head: checkSumAdjustment at 8, created at 20, modified at 28, each date a 64-bit count.
   const head = tables.get('head')
+  view.setBigUint64(head.offset + 28, view.getBigUint64(head.offset + 20))
   view.setUint32(head.offset + 8, 0)
+  checksum(head)
   view.setUint32(head.offset + 8, (0xb1b0afba - sum(0, otf.length)) >>> 0)
   return otf
 }
@@ -141,6 +153,7 @@ const build = async ({ sheet, familyName, file, mono }) => {
     familyName,
     styleName: 'Regular',
     unitsPerEm: 12 * UNIT,
+    createdTimestamp: CREATED,
     ascender: ASCENT,
     descender: -DESCENT,
     glyphs,
@@ -165,7 +178,7 @@ const build = async ({ sheet, familyName, file, mono }) => {
     })
 
   const otf = Buffer.from(font.toArrayBuffer())
-  if (mono) setFixedPitch(otf)
+  patchTables(otf, { fixedPitch: mono })
   writeFileSync(new URL(`../dist/${file}.otf`, import.meta.url), otf)
   writeFileSync(
     new URL(`../dist/${file}.woff2`, import.meta.url),
@@ -175,4 +188,9 @@ const build = async ({ sheet, familyName, file, mono }) => {
 }
 
 await build({ sheet: 'sheet', familyName: 'FalseType', file: 'FalseType', mono: false })
-await build({ sheet: 'mono-sheet', familyName: 'FalseType Mono', file: 'FalseType-Mono', mono: true })
+await build({
+  sheet: 'mono-sheet',
+  familyName: 'FalseType Mono',
+  file: 'FalseType-Mono',
+  mono: true,
+})
