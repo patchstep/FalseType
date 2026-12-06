@@ -125,6 +125,15 @@ const chars = byCodePoint([
   ...Object.keys(COMPOSED),
 ])
 
+/** Paint a cell's ink white into an RGBA image `width` pixels wide, with its top left at (ox, oy). */
+const stamp = (image, width, rows, ox, oy) => {
+  rows.forEach((row, y) => {
+    row.forEach((on, x) => {
+      if (on) image.fill(255, ((oy + y) * width + ox + x) * 4, ((oy + y) * width + ox + x + 1) * 4)
+    })
+  })
+}
+
 /**
  * Write a sheet, its JSON and an 8x preview on a grid of `slot` pixel columns. Cells sit `spacing`
  * apart in the font.
@@ -136,18 +145,14 @@ const writeSheet = async (name, preview, cells, spacing, slot) => {
   let x = 0
   for (const cell of cells) {
     const width = cell.rows[0].length
-    cell.rows.forEach((row, y) =>
-      row.forEach((on, k) => {
-        if (!on) return
-        const i = (y * sheetWidth + x + k) * 4
-        sheet[i] = sheet[i + 1] = sheet[i + 2] = sheet[i + 3] = 255
-      }),
-    )
+    stamp(sheet, sheetWidth, cell.rows, x, 0)
     glyphs.push({ char: cell.char, x, width })
     x += width + 1
   }
   const raw = { raw: { width: sheetWidth, height: LINE_HEIGHT, channels: 4 } }
-  await sharp(sheet, raw).png().toFile(here(`../glyphs/${name}.png`))
+  await sharp(sheet, raw)
+    .png()
+    .toFile(here(`../glyphs/${name}.png`))
   writeFileSync(
     here(`../glyphs/${name}.json`),
     `${JSON.stringify({ lineHeight: LINE_HEIGHT, baseline: BASELINE, spacing, glyphs }, null, 2)}\n`,
@@ -167,17 +172,8 @@ const writeSheet = async (name, preview, cells, spacing, slot) => {
   const w = columns * slot
   const h = Math.ceil(at / columns) * cellH
   const buf = Buffer.alloc(w * h * 4, 0)
-  for (const { cell, at } of placed) {
-    const ox = (at % columns) * slot + 1
-    const oy = Math.floor(at / columns) * cellH + 1
-    cell.rows.forEach((row, y) =>
-      row.forEach((on, k) => {
-        if (!on) return
-        const i = ((oy + y) * w + ox + k) * 4
-        buf[i] = buf[i + 1] = buf[i + 2] = buf[i + 3] = 255
-      }),
-    )
-  }
+  for (const { cell, at } of placed)
+    stamp(buf, w, cell.rows, (at % columns) * slot + 1, Math.floor(at / columns) * cellH + 1)
   await sharp(buf, { raw: { width: w, height: h, channels: 4 } })
     .flatten({ background: '#1a1a1a' })
     .resize({ width: w * 8, kernel: 'nearest' })
