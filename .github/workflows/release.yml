@@ -1,0 +1,100 @@
+name: Release
+
+# Pending changesets on main open or update the release pull request. Merging it bumps the version,
+# and the push that follows publishes that version as a GitHub release with the fonts attached.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Version and release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.2
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Open or update the release pull request
+        id: changesets
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2
+        with:
+          version-script: pnpm release:version
+          commit-message: 'chore(release): version FalseType'
+          pr-title: 'chore(release): version FalseType'
+          pr-base-branch: main
+          create-github-releases: false
+          push-git-tags: false
+
+      - name: Find an unreleased version
+        id: version
+        if: steps.changesets.outputs.hasChangesets == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and check the committed fonts are current
+        if: steps.version.outputs.exists == 'false'
+        run: pnpm check
+
+      - name: Package the fonts
+        if: steps.version.outputs.exists == 'false'
+        env:
+          OUTPUT: ${{ runner.temp }}/release
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p "$OUTPUT"
+          cp dist/* "$OUTPUT/"
+          zip -j "$OUTPUT/FalseType-$TAG.zip" dist/* LICENSE README.md
+          (cd "$OUTPUT" && sha256sum -- * > SHA256SUMS)
+          # The notes are this version's CHANGELOG section, without its heading.
+          awk -v heading="## $VERSION" '$0 == heading { found = 1; next } found && /^## / { exit } found' \
+            CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
+
+      - name: Create the GitHub release
+        if: steps.version.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTPUT: ${{ runner.temp }}/release
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "FalseType v$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --latest \
+            "$OUTPUT"/*
