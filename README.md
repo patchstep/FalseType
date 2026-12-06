@@ -48,16 +48,22 @@ Box drawing, block elements and Braille fill the whole em, so they join between 
 ## Build
 
 ```sh
-npm install
-npm run build
+pnpm install
+pnpm build
 ```
 
 `build:sheet` turns `glyphs/extra-glyphs.mjs` plus the letters in `glyphs/sheet.png` into a sheet in code point order, then adds the redraws in `glyphs/mono-glyphs.mjs` to make `glyphs/mono-sheet.png`. It writes `glyphs/charset-preview@8x.png` and `glyphs/mono-preview@8x.png`. `build:font` traces each sheet into `dist/`.
 
+The build is reproducible: the same sources give the same bytes. `pnpm check` builds and fails if `dist/` or `glyphs/` changed, which CI runs on every pull request. `pnpm lint` runs Biome.
+
+## Release
+
+Describe each change in a changeset with `pnpm changeset`. On `main`, pending changesets open a release pull request that bumps the version and writes `CHANGELOG.md`. Merging it publishes a GitHub release with both fonts, a zip with the license, and checksums.
+
 ## Edit
 
-- Letters: edit `glyphs/sheet.png` at 1:1, then `npm run build:font`.
-- Everything else: `glyphs/extra-glyphs.mjs`. `EXTRA_GLYPHS` are bitmaps, rows top to bottom in an 11 row frame from the cap top, `#` for ink. `COMPOSED` builds accented letters from a base letter and a mark in `MARKS`. A bitmap in `EXTRA_GLYPHS` wins over a composed one. Then `npm run build`.
+- Letters: edit `glyphs/sheet.png` at 1:1, then `pnpm build`, which carries them into the mono sheet too.
+- Everything else: `glyphs/extra-glyphs.mjs`. `EXTRA_GLYPHS` are bitmaps, rows top to bottom in an 11 row frame from the cap top, `#` for ink. `COMPOSED` builds accented letters from a base letter and a mark in `MARKS`. A bitmap in `EXTRA_GLYPHS` wins over a composed one. Then `pnpm build`.
 - Mono: `glyphs/mono-glyphs.mjs`. `MONO_GLYPHS` redraws anything wider than 5 columns and gives narrow letters serifs, in the same frame. Every other character takes its FalseType glyph, centred in the cell. Accented letters compose from the mono base. `MONO_LIGATURES` are bitmaps as wide as their sequence. `MONO_CELLS` generates box drawing, blocks and Braille over the whole em.
 - Check both previews before you commit.
 
