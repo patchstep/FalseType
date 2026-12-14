@@ -14,6 +14,7 @@
     "build": "pnpm build:sheet && pnpm build:font",
     "build:sheet": "node scripts/build-sheet.mjs",
     "build:font": "node scripts/build-font.mjs",
+    "kern": "node scripts/kern-editor.mjs",
     "check": "pnpm build && git diff --exit-code -- dist glyphs",
     "lint": "biome check .",
     "format": "biome check --write .",

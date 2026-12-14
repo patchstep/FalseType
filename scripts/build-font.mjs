@@ -4,6 +4,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import opentype from 'opentype.js'
 import sharp from 'sharp'
 import wawoff2 from 'wawoff2'
+import { loadKerning, sheetGlyphs } from './kerning.mjs'
+import { kerningLookup } from './kerning-groups.mjs'
 
 // One font pixel is 100 units of a 1200 unit em: 12 pixels per em, so 12px renders 1:1, 24px 2:1,
 // 36px 3:1. Caps take two thirds of the em, close to Arial and Archivo, so FalseType at a given size
@@ -114,6 +116,139 @@ const patchTables = (otf, { fixedPitch }) => {
   return otf
 }
 
+const u16 = (...values) => {
+  const bytes = Buffer.alloc(values.length * 2)
+  values.forEach((value, i) => {
+    bytes.writeUInt16BE(value & 0xffff, i * 2)
+  })
+  return bytes
+}
+const pad4 = (bytes) => Buffer.concat([bytes, Buffer.alloc((4 - (bytes.length % 4)) % 4)])
+const MAX_OFFSET = 0xffff
+const VALUE_X_ADVANCE = 0x0004
+
+/** A PairPos format 1 subtable: each first glyph's pairs, as `[firstGid, [[secondGid, xAdvance]]]`. */
+const pairPos = (entries) => {
+  const head = 10 + 2 * entries.length
+  const coverage = u16(1, entries.length, ...entries.map(([first]) => first))
+  const sets = entries.map(([, pairs]) => u16(pairs.length, ...pairs.flat()))
+  let offset = head + coverage.length
+  const setOffsets = sets.map((set) => {
+    const at = offset
+    offset += set.length
+    return at
+  })
+  return Buffer.concat([
+    u16(1, head, VALUE_X_ADVANCE, 0, entries.length, ...setOffsets),
+    coverage,
+    ...sets,
+  ])
+}
+
+/**
+ * A GPOS table with one `kern` lookup for the DFLT and latn scripts, from pairs as
+ * `[firstGid, [[secondGid, xAdvance]]]` sorted by glyph id. opentype.js cannot write GPOS.
+ */
+const gposKern = (entries) => {
+  // Split into subtables that keep their 16-bit offsets in range.
+  const subtables = []
+  let chunk = []
+  for (const entry of entries) {
+    if (chunk.length && pairPos([...chunk, entry]).length > MAX_OFFSET) {
+      subtables.push(pairPos(chunk))
+      chunk = []
+    }
+    chunk.push(entry)
+  }
+  if (chunk.length) subtables.push(pairPos(chunk))
+
+  let offset = 6 + 2 * subtables.length
+  const subtableOffsets = subtables.map((subtable) => {
+    const at = offset
+    offset += subtable.length
+    return at
+  })
+  if (offset > MAX_OFFSET) throw new Error('Kerning lookup is too large for 16-bit offsets')
+  const lookup = Buffer.concat([u16(2, 0, subtables.length, ...subtableOffsets), ...subtables])
+
+  // One script table with a default LangSys that turns on feature 0, shared by both scripts.
+  const langSys = u16(0, 0xffff, 1, 0)
+  const script = Buffer.concat([u16(4, 0), langSys])
+  const scriptList = Buffer.concat([
+    u16(2),
+    Buffer.from('DFLT'),
+    u16(14),
+    Buffer.from('latn'),
+    u16(14),
+    script,
+  ])
+  const featureList = Buffer.concat([u16(1), Buffer.from('kern'), u16(8), u16(0, 1, 0)])
+  const lookupList = Buffer.concat([u16(1, 4), lookup])
+  const header = 10
+  return Buffer.concat([
+    u16(1, 0, header, header + scriptList.length, header + scriptList.length + featureList.length),
+    scriptList,
+    featureList,
+    lookupList,
+  ])
+}
+
+/** Insert a table into an sfnt, keeping the directory sorted by tag. */
+const addTable = (otf, tag, data) => {
+  const view = new DataView(otf.buffer, otf.byteOffset, otf.byteLength)
+  const tables = Array.from({ length: view.getUint16(4) }, (_, i) => {
+    const entry = 12 + i * 16
+    const offset = view.getUint32(entry + 8)
+    const length = view.getUint32(entry + 12)
+    return {
+      tag: otf.toString('latin1', entry, entry + 4),
+      checksum: view.getUint32(entry + 4),
+      data: otf.subarray(offset, offset + length),
+    }
+  })
+  const padded = pad4(data)
+  let checksum = 0
+  for (let i = 0; i < padded.length; i += 4) checksum = (checksum + padded.readUInt32BE(i)) >>> 0
+  tables.push({ tag, checksum, data })
+  tables.sort((a, b) => (a.tag < b.tag ? -1 : 1))
+
+  const count = tables.length
+  const entrySelector = Math.floor(Math.log2(count))
+  const searchRange = 2 ** entrySelector * 16
+  const header = Buffer.alloc(12 + count * 16)
+  otf.copy(header, 0, 0, 4)
+  header.writeUInt16BE(count, 4)
+  header.writeUInt16BE(searchRange, 6)
+  header.writeUInt16BE(entrySelector, 8)
+  header.writeUInt16BE(count * 16 - searchRange, 10)
+  let offset = header.length
+  tables.forEach((table, i) => {
+    const entry = 12 + i * 16
+    header.write(table.tag, entry, 'latin1')
+    header.writeUInt32BE(table.checksum, entry + 4)
+    header.writeUInt32BE(offset, entry + 8)
+    header.writeUInt32BE(table.data.length, entry + 12)
+    offset += pad4(table.data).length
+  })
+  return Buffer.concat([header, ...tables.map((table) => pad4(table.data))])
+}
+
+/** Every pair the kerning file moves, by glyph id, in font units. */
+const kernPairs = async (meta, on, glyphId) => {
+  const { glyphs, groups } = sheetGlyphs(meta, on)
+  const lookup = kerningLookup(await loadKerning(), groups)
+  return glyphs
+    .map((a) => [
+      glyphId.get(a.char),
+      glyphs
+        .map((b) => [glyphId.get(b.char), lookup(a.char, b.char) * UNIT])
+        .filter(([, value]) => value !== 0)
+        .sort(([x], [y]) => x - y),
+    ])
+    .filter(([, pairs]) => pairs.length)
+    .sort(([x], [y]) => x - y)
+}
+
 const build = async ({ sheet, familyName, file, mono }) => {
   const meta = JSON.parse(readFileSync(new URL(`../glyphs/${sheet}.json`, import.meta.url), 'utf8'))
   const { data, info } = await sharp(new URL(`../glyphs/${sheet}.png`, import.meta.url).pathname)
@@ -177,7 +312,9 @@ const build = async ({ sheet, familyName, file, mono }) => {
       by: index.get(g.char),
     })
 
-  const otf = Buffer.from(font.toArrayBuffer())
+  let otf = Buffer.from(font.toArrayBuffer())
+  // Mono never kerns: its columns stay aligned.
+  if (!mono) otf = addTable(otf, 'GPOS', gposKern(await kernPairs(meta, on, index)))
   patchTables(otf, { fixedPitch: mono })
   writeFileSync(new URL(`../dist/${file}.otf`, import.meta.url), otf)
   writeFileSync(

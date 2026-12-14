@@ -26,12 +26,14 @@ Copy `dist/FalseType.woff2` into your site.
   font-size: 1.5rem;
   line-height: 1;
   letter-spacing: 0;
-  font-kerning: none;
+  font-kerning: normal;
   font-synthesis: none;
 }
 ```
 
 Sizes that stay on the pixel grid are multiples of 12px: 0.75rem, 1.5rem, 2.25rem, 3rem. Anything else blurs, and so does browser zoom other than 100%.
+
+FalseType kerns in whole pixels, so kerned pairs stay on the grid. FalseType Mono never kerns.
 
 There is one weight and no italic. `font-synthesis: none` stops the browser faking them.
 
@@ -65,11 +67,12 @@ Describe each change in a changeset with `pnpm changeset`. On `main`, pending ch
 - Letters: edit `glyphs/sheet.png` at 1:1, then `pnpm build`, which carries them into the mono sheet too.
 - Everything else: `glyphs/extra-glyphs.mjs`. `EXTRA_GLYPHS` are bitmaps, rows top to bottom in an 11 row frame from the cap top, `#` for ink. `COMPOSED` builds accented letters from a base letter and a mark in `MARKS`. A bitmap in `EXTRA_GLYPHS` wins over a composed one. Then `pnpm build`.
 - Mono: `glyphs/mono-glyphs.mjs`. `MONO_GLYPHS` redraws anything wider than 5 columns and gives narrow letters serifs, in the same frame. Every other character takes its FalseType glyph, centred in the cell. Accented letters compose from the mono base. `MONO_LIGATURES` are bitmaps as wide as their sequence. `MONO_CELLS` generates box drawing, blocks and Braille over the whole em.
+- Kerning: `pnpm kern` opens an editor at http://localhost:4870 that saves to `glyphs/kerning.mjs`. Glyphs whose left or right edges match pixel for pixel share a group, and accented letters join their base letter's group, so one pair kerns its whole group. Drag the right glyph or press ← →. Exceptions override single pairs. Pixels that touch show red. The size slider shows the proof and every glyph from 12px to 96px. Then `pnpm build`.
 - Check both previews before you commit.
 
 ## Charset
 
-Printable ASCII, Latin-1 letters plus Œ œ Š š Ž ž Č č Ÿ, curly quotes and dashes, `€ £ ¥ ¢`, `≠ ≤ ≥ ≈ ≡ ∞ λ`, arrows, checks, stars, hearts. No kerning yet.
+Printable ASCII, Latin-1 letters plus Œ œ Š š Ž ž Č č Ÿ, curly quotes and dashes, `€ £ ¥ ¢`, `≠ ≤ ≥ ≈ ≡ ∞ λ`, arrows, checks, stars, hearts.
 
 FalseType Mono adds box drawing (light, heavy, double, rounded corners), block elements and shades, and all 256 Braille patterns.
 
