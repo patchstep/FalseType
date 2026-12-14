@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FalseType kerning</title>
+    <style>
+      /* Dark like the charset previews, set in FalseType at 12px so the UI itself stays on the grid. */
+      @font-face {
+        font-family: 'FalseType';
+        src: url('/FalseType.woff2') format('woff2');
+        font-display: block;
+      }
+      :root {
+        --surface: #1c1c1c;
+        --raised: #262626;
+        --line: #3a3a3a;
+        --ink: #f2f2f2;
+        --muted: #9a9a9a;
+        --accent: #7cc8ff;
+        --contact: #ff5c5c;
+        --guide: #4a4a4a;
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--surface);
+        color: var(--ink);
+        font: 12px/24px 'FalseType', monospace;
+        font-kerning: none;
+        font-synthesis: none;
+        display: grid;
+        grid-template-columns: 216px 1fr;
+        min-height: 100vh;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      canvas {
+        display: block;
+        image-rendering: pixelated;
+      }
+      h2 {
+        margin: 0 0 12px;
+        font-size: inherit;
+        font-weight: normal;
+        color: var(--muted);
+      }
+      aside {
+        border-right: 1px solid var(--line);
+        padding: 24px 12px;
+        overflow-y: auto;
+        max-height: 100vh;
+        position: sticky;
+        top: 0;
+      }
+      aside label {
+        display: block;
+        color: var(--muted);
+      }
+      aside input {
+        width: 100%;
+        margin: 0 0 24px;
+        padding: 0 6px;
+        height: 36px;
+        background: var(--raised);
+        border: 1px solid var(--line);
+        font-size: 24px;
+      }
+      .pairs {
+        list-style: none;
+        margin: 0 0 24px;
+        padding: 0;
+      }
+      .pairs button {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        padding: 6px;
+        background: none;
+        border: 1px solid transparent;
+        text-align: left;
+        cursor: pointer;
+      }
+      .pairs button[aria-current='true'] {
+        border-color: var(--accent);
+      }
+      .pairs .value {
+        margin-left: auto;
+        font-variant-numeric: tabular-nums;
+      }
+      .flag {
+        color: var(--contact);
+      }
+      main {
+        padding: 24px 36px 48px;
+        min-width: 0;
+      }
+      .stage-head {
+        display: flex;
+        align-items: baseline;
+        gap: 24px;
+        min-height: 48px;
+      }
+      .readout {
+        font-size: 24px;
+        line-height: 48px;
+      }
+      #stage {
+        margin: 12px 0;
+        cursor: ew-resize;
+        touch-action: none;
+        background: var(--raised);
+      }
+      #stage.dragging {
+        cursor: grabbing;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        min-height: 36px;
+        margin-bottom: 36px;
+      }
+      .controls button {
+        height: 36px;
+        min-width: 36px;
+        padding: 0 12px;
+        background: var(--raised);
+        border: 1px solid var(--line);
+        cursor: pointer;
+      }
+      .hint,
+      .status {
+        color: var(--muted);
+      }
+      .status:not(:empty) {
+        color: var(--contact);
+      }
+      .members {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 0 0 36px;
+        padding: 0;
+        list-style: none;
+      }
+      .members button {
+        position: relative;
+        padding: 6px;
+        background: var(--raised);
+        border: 1px solid transparent;
+        cursor: pointer;
+      }
+      .members button[aria-current='true'] {
+        border-color: var(--accent);
+      }
+      .members .exception::after {
+        content: '';
+        position: absolute;
+        top: 3px;
+        right: 3px;
+        width: 6px;
+        height: 6px;
+        background: var(--accent);
+      }
+      .proof-head {
+        display: flex;
+        gap: 24px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      .proof-head h2 {
+        margin: 0;
+      }
+      #proof-text {
+        flex: 1;
+        max-width: 720px;
+        height: 36px;
+        padding: 0 6px;
+        background: var(--raised);
+        border: 1px solid var(--line);
+        font-size: 24px;
+      }
+      #proof {
+        overflow-x: auto;
+      }
+      #proof canvas {
+        margin-bottom: 24px;
+      }
+      .empty {
+        color: var(--muted);
+      }
+      .pairs button:hover {
+        background: var(--raised);
+      }
+      .controls button:hover {
+        border-color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <label for="add">Add a pair</label>
+      <input id="add" maxlength="2" autocomplete="off" spellcheck="false" placeholder="AV" />
+      <h2 id="pairs-heading">Pairs</h2>
+      <ul class="pairs" id="pairs" aria-labelledby="pairs-heading"></ul>
+      <h2 id="exceptions-heading">Exceptions</h2>
+      <ul class="pairs" id="exceptions" aria-labelledby="exceptions-heading"></ul>
+    </aside>
+    <main>
+      <div class="stage-head">
+        <span class="readout" id="readout"></span>
+        <span class="hint" id="scope"></span>
+      </div>
+      <canvas id="stage" tabindex="0" role="slider" aria-valuenow="0" aria-valuemin="-12" aria-valuemax="12"></canvas>
+      <div class="controls">
+        <button type="button" id="tighter" aria-label="Tighten by one pixel">−</button>
+        <button type="button" id="looser" aria-label="Loosen by one pixel">+</button>
+        <button type="button" id="split" hidden>Kern this pair separately</button>
+        <button type="button" id="remove" hidden></button>
+        <span class="hint">Drag the right glyph, or press ← →</span>
+        <span class="status" id="status" role="status"></span>
+      </div>
+      <h2 id="members-heading">In this group</h2>
+      <ul class="members" id="members" aria-labelledby="members-heading"></ul>
+      <div class="proof-head">
+        <h2>Proof</h2>
+        <input id="proof-text" aria-label="Proof text" spellcheck="false" />
+        <label><input type="checkbox" id="kerning-on" checked /> Kerning</label>
+      </div>
+      <div id="proof"></div>
+    </main>
+    <script type="module">
+      import { contacts, groupPair, kerningLookup } from '/kerning-groups.mjs'
+
+      const STAGE_SCALE = 16
+      const STAGE_PAD = 4
+      const MEMBER_SCALE = 4
+      const LIST_SCALE = 2
+      const PROOF_SCALES = [1, 2, 3]
+      const MIN_KERN = -12
+      const MAX_KERN = 12
+      const SAVE_DELAY = 250
+      const PROOF_KEY = 'falsetype-kern-proof'
+      const DEFAULT_PROOF = 'WAVES Today Typography Voilà LYNX P.S. AVATAR Fjord yr. "Asking"'
+
+      const data = await (await fetch('/data')).json()
+      const { groups, spacing } = data
+      const glyph = new Map(data.glyphs.map((g) => [g.char, g]))
+      const tables = { kerning: data.kerning, exceptions: data.exceptions }
+      let lookup = kerningLookup(tables, groups)
+      // `member` is the pair on stage. `pair` is the `KERNING` entry for its groups, or null.
+      let selection = null
+
+      const $ = (id) => document.getElementById(id)
+      const css = getComputedStyle(document.documentElement)
+      const color = (name) => css.getPropertyValue(`--${name}`).trim()
+      const chars = (pair) => [...pair]
+      const members = (char, side) => data.glyphs.filter((g) => groups[side][g.char] === groups[side][char])
+      const groupEntry = (a, b) =>
+        Object.keys(tables.kerning).find((pair) => groupPair(groups, ...pair) === groupPair(groups, a, b)) ?? null
+      const formatValue = (value) => (value < 0 ? `−${-value}` : value > 0 ? `+${value}` : '0')
+      const touches = (a, b, kern) => contacts(glyph.get(a), glyph.get(b), kern, spacing).length > 0
+
+      /** Every member pair of a group entry whose pixels touch at its current kerning. */
+      const touching = (pair) => {
+        const [a, b] = chars(pair)
+        return members(a, 'right').flatMap((l) =>
+          members(b, 'left')
+            .filter((r) => touches(l.char, r.char, lookup(l.char, r.char)))
+            .map((r) => l.char + r.char),
+        )
+      }
+
+      /** Draw glyphs at whole-pixel positions; `items` are `{ char, x, color }` in font pixels. */
+      const draw = (canvas, items, width, scale, { highlight = [], guides = [] } = {}) => {
+        const dpr = window.devicePixelRatio || 1
+        const px = Math.max(1, Math.round(scale * dpr))
+        canvas.width = width * px
+        canvas.height = data.lineHeight * px
+        canvas.style.width = `${(width * px) / dpr}px`
+        canvas.style.height = `${(data.lineHeight * px) / dpr}px`
+        const ctx = canvas.getContext('2d')
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        for (const { x, y, w, h, fill } of guides) {
+          ctx.fillStyle = fill
+          ctx.fillRect(x * px, y * px, w * px, h * px)
+        }
+        for (const item of items) {
+          const g = glyph.get(item.char)
+          if (!g) continue
+          ctx.fillStyle = item.color ?? color('ink')
+          g.rows.forEach((row, y) => {
+            for (let x = 0; x < row.length; x++)
+              if (row[x] === '#') ctx.fillRect((item.x + x) * px, y * px, px, px)
+          })
+        }
+        ctx.fillStyle = color('contact')
+        for (const [x, y] of highlight) ctx.fillRect(x * px, y * px, px, px)
+      }
+
+      /** Lay out text with or without kerning; returns the glyph items and the run's width. */
+      const layout = (text, kerned, start = 0) => {
+        const items = []
+        let x = start
+        const run = chars(text).filter((c) => glyph.has(c))
+        run.forEach((char, i) => {
+          items.push({ char, x })
+          const next = run[i + 1]
+          x += glyph.get(char).width + spacing + (kerned && next ? lookup(char, next) : 0)
+        })
+        return { items, width: Math.max(1, x) }
+      }
+
+      const drawPair = (canvas, member, scale, pad = 1) => {
+        const [a, b] = chars(member)
+        const kern = lookup(a, b)
+        const left = glyph.get(a)
+        const rightX = pad + left.width + spacing + kern
+        const width = Math.max(pad + left.width, rightX + glyph.get(b).width) + pad
+        const highlight = contacts(left, glyph.get(b), kern, spacing).map(([x, y]) => [rightX + x, y])
+        draw(canvas, [{ char: a, x: pad }, { char: b, x: rightX }], width, scale, { highlight })
+      }
+
+      const listItem = (pair, label, current) => {
+        const li = document.createElement('li')
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.setAttribute('aria-current', String(current))
+        const canvas = document.createElement('canvas')
+        canvas.setAttribute('aria-hidden', 'true')
+        drawPair(canvas, pair, LIST_SCALE)
+        const value = document.createElement('span')
+        value.className = 'value'
+        value.textContent = label
+        button.append(canvas, value)
+        return { li, button }
+      }
+
+      const renderLists = () => {
+        const pairs = Object.keys(tables.kerning).sort()
+        $('pairs').replaceChildren(
+          ...pairs.map((pair) => {
+            const flagged = touching(pair).length
+            const { li, button } = listItem(
+              pair,
+              formatValue(tables.kerning[pair]),
+              selection?.pair === pair && selection.member === pair,
+            )
+            button.setAttribute(
+              'aria-label',
+              `${pair}, ${formatValue(tables.kerning[pair])}${flagged ? `, ${flagged} touching` : ''}`,
+            )
+            if (flagged) {
+              const flag = document.createElement('span')
+              flag.className = 'flag'
+              flag.textContent = '!'
+              flag.setAttribute('aria-hidden', 'true')
+              button.append(flag)
+            }
+            button.onclick = () => select(pair, pair)
+            li.append(button)
+            return li
+          }),
+        )
+        if (!pairs.length) $('pairs').innerHTML = '<li class="empty">None yet</li>'
+        const exceptions = Object.keys(tables.exceptions).sort()
+        $('exceptions').replaceChildren(
+          ...exceptions.map((member) => {
+            const { li, button } = listItem(
+              member,
+              formatValue(tables.exceptions[member]),
+              selection?.member === member,
+            )
+            button.setAttribute('aria-label', `${member}, ${formatValue(tables.exceptions[member])}`)
+            button.onclick = () => select(groupEntry(...chars(member)), member)
+            li.append(button)
+            return li
+          }),
+        )
+        if (!exceptions.length) $('exceptions').innerHTML = '<li class="empty">None</li>'
+      }
+
+      const renderStage = () => {
+        const stage = $('stage')
+        const controls = [$('tighter'), $('looser'), stage]
+        if (!selection) {
+          $('readout').textContent = 'Add a pair to start'
+          $('scope').textContent = ''
+          draw(stage, [], 24, STAGE_SCALE)
+          for (const control of controls) control.disabled = true
+          $('split').hidden = $('remove').hidden = true
+          $('members').replaceChildren()
+          return
+        }
+        for (const control of controls) control.disabled = false
+        const { member, pair } = selection
+        const [a, b] = chars(member)
+        const left = glyph.get(a)
+        const right = glyph.get(b)
+        const kern = lookup(a, b)
+        const isException = member in tables.exceptions
+        const rightX = STAGE_PAD + left.width + spacing + kern
+        const width = STAGE_PAD + left.width + spacing + right.width + STAGE_PAD + 4
+        const highlight = contacts(left, right, kern, spacing).map(([x, y]) => [rightX + x, y])
+        const guide = color('guide')
+        draw(
+          stage,
+          [
+            { char: a, x: STAGE_PAD },
+            { char: b, x: rightX, color: color('accent') },
+          ],
+          width,
+          STAGE_SCALE,
+          {
+            highlight,
+            guides: [
+              // The baseline, and where the right glyph sits unkerned.
+              { x: 0, y: data.baseline, w: width, h: 1 / STAGE_SCALE, fill: guide },
+              { x: STAGE_PAD + left.width + spacing, y: 0, w: 1 / STAGE_SCALE, h: data.lineHeight, fill: guide },
+            ],
+          },
+        )
+        const what = isException ? 'Exception' : 'Group'
+        $('readout').textContent = `${what} ${isException ? member : (pair ?? member)}  ${formatValue(kern)}`
+        $('scope').textContent = highlight.length ? 'Touching' : ''
+        $('scope').className = highlight.length ? 'flag' : 'hint'
+        stage.setAttribute('aria-label', `Kerning for ${a} ${b}`)
+        stage.setAttribute('aria-valuenow', String(kern))
+        stage.setAttribute('aria-valuetext', `${formatValue(kern)} pixels${highlight.length ? ', touching' : ''}`)
+        $('split').hidden = isException || member === pair
+        $('remove').hidden = false
+        $('remove').textContent = isException ? (pair ? 'Use the group value' : 'Remove exception') : 'Remove pair'
+        renderMembers()
+      }
+
+      const renderMembers = () => {
+        const [a, b] = chars(selection.member)
+        const lefts = members(a, 'right')
+        const rights = members(b, 'left')
+        $('members-heading').textContent = `In this group: ${lefts.length * rights.length}`
+        $('members').replaceChildren(
+          ...lefts.flatMap((l) =>
+            rights.map((r) => {
+              const member = l.char + r.char
+              const li = document.createElement('li')
+              const button = document.createElement('button')
+              button.type = 'button'
+              const isException = member in tables.exceptions
+              if (isException) button.className = 'exception'
+              const kern = lookup(l.char, r.char)
+              const touch = touches(l.char, r.char, kern)
+              button.setAttribute('aria-current', String(member === selection.member))
+              button.setAttribute(
+                'aria-label',
+                `${member}, ${formatValue(kern)}${isException ? ', exception' : ''}${touch ? ', touching' : ''}`,
+              )
+              const canvas = document.createElement('canvas')
+              canvas.setAttribute('aria-hidden', 'true')
+              drawPair(canvas, member, MEMBER_SCALE)
+              button.append(canvas)
+              button.onclick = () => select(selection.pair, member)
+              li.append(button)
+              return li
+            }),
+          ),
+        )
+      }
+
+      const renderProof = () => {
+        const text = $('proof-text').value
+        const kerned = $('kerning-on').checked
+        $('proof').replaceChildren(
+          ...PROOF_SCALES.map((scale) => {
+            const { items, width } = layout(text, kerned, 1)
+            const canvas = document.createElement('canvas')
+            canvas.setAttribute('role', 'img')
+            canvas.setAttribute('aria-label', `${text} at ${scale}x`)
+            draw(canvas, items, width + 1, scale)
+            return canvas
+          }),
+        )
+      }
+
+      const render = () => {
+        lookup = kerningLookup(tables, groups)
+        renderLists()
+        renderStage()
+        renderProof()
+      }
+
+      const select = (pair, member) => {
+        selection = { pair, member }
+        render()
+      }
+
+      let saveTimer
+      const save = () => {
+        clearTimeout(saveTimer)
+        saveTimer = setTimeout(async () => {
+          try {
+            const res = await fetch('/kerning', { method: 'PUT', body: JSON.stringify(tables) })
+            if (!res.ok) throw new Error((await res.json()).error)
+            $('status').textContent = ''
+          } catch (error) {
+            $('status').textContent = `Couldn't save: ${error.message}`
+          }
+        }, SAVE_DELAY)
+      }
+
+      /** Set the stage pair's kerning: its exception if it has one, otherwise its group's entry. */
+      const setKern = (value) => {
+        const { member, pair } = selection
+        const kern = Math.min(MAX_KERN, Math.max(MIN_KERN, value))
+        if (member in tables.exceptions) tables.exceptions[member] = kern
+        else if (pair) tables.kerning[pair] = kern
+        else {
+          tables.kerning[member] = kern
+          selection.pair = member
+        }
+        render()
+        save()
+      }
+
+      const currentKern = () => lookup(...chars(selection.member))
+
+      $('tighter').onclick = () => setKern(currentKern() - 1)
+      $('looser').onclick = () => setKern(currentKern() + 1)
+      $('split').onclick = () => {
+        tables.exceptions[selection.member] = currentKern()
+        render()
+        save()
+      }
+      $('remove').onclick = () => {
+        const { member, pair } = selection
+        if (member in tables.exceptions) {
+          delete tables.exceptions[member]
+          selection = pair ? { pair, member } : null
+        } else {
+          delete tables.kerning[pair]
+          selection = null
+        }
+        render()
+        save()
+      }
+
+      const stage = $('stage')
+      stage.addEventListener('keydown', (event) => {
+        if (!selection) return
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
+        if (!step) return
+        event.preventDefault()
+        setKern(currentKern() + step)
+      })
+      stage.addEventListener('pointerdown', (event) => {
+        if (!selection) return
+        stage.setPointerCapture(event.pointerId)
+        stage.classList.add('dragging')
+        const start = { x: event.clientX, kern: currentKern() }
+        const move = (e) => {
+          const kern = start.kern + Math.round((e.clientX - start.x) / STAGE_SCALE)
+          if (kern !== currentKern()) setKern(kern)
+        }
+        const end = () => {
+          stage.classList.remove('dragging')
+          stage.removeEventListener('pointermove', move)
+        }
+        stage.addEventListener('pointermove', move)
+        stage.addEventListener('pointerup', end, { once: true })
+        stage.addEventListener('pointercancel', end, { once: true })
+      })
+
+      $('add').addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return
+        const typed = chars(event.target.value)
+        if (typed.length !== 2 || !typed.every((c) => glyph.has(c))) return
+        const member = typed.join('')
+        const pair = groupEntry(...typed)
+        if (pair) select(pair, member)
+        else {
+          tables.kerning[member] = 0
+          select(member, member)
+          save()
+        }
+        event.target.value = ''
+      })
+
+      const proofText = $('proof-text')
+      try {
+        proofText.value = localStorage.getItem(PROOF_KEY) ?? DEFAULT_PROOF
+      } catch {
+        proofText.value = DEFAULT_PROOF
+      }
+      proofText.addEventListener('input', () => {
+        try {
+          localStorage.setItem(PROOF_KEY, proofText.value)
+        } catch {}
+        renderProof()
+      })
+      $('kerning-on').addEventListener('change', renderProof)
+
+      const first = Object.keys(tables.kerning).sort()[0]
+      if (first) selection = { pair: first, member: first }
+      render()
+    </script>
+  </body>
+</html>

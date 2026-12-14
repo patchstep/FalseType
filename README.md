@@ -65,11 +65,12 @@ Describe each change in a changeset with `pnpm changeset`. On `main`, pending ch
 - Letters: edit `glyphs/sheet.png` at 1:1, then `pnpm build`, which carries them into the mono sheet too.
 - Everything else: `glyphs/extra-glyphs.mjs`. `EXTRA_GLYPHS` are bitmaps, rows top to bottom in an 11 row frame from the cap top, `#` for ink. `COMPOSED` builds accented letters from a base letter and a mark in `MARKS`. A bitmap in `EXTRA_GLYPHS` wins over a composed one. Then `pnpm build`.
 - Mono: `glyphs/mono-glyphs.mjs`. `MONO_GLYPHS` redraws anything wider than 5 columns and gives narrow letters serifs, in the same frame. Every other character takes its FalseType glyph, centred in the cell. Accented letters compose from the mono base. `MONO_LIGATURES` are bitmaps as wide as their sequence. `MONO_CELLS` generates box drawing, blocks and Braille over the whole em.
+- Kerning: `pnpm kern` opens an editor at http://localhost:4870 that saves to `glyphs/kerning.mjs`. Glyphs whose left or right edges match pixel for pixel share a group, and accented letters join their base letter's group, so one pair kerns its whole group. Drag the right glyph or press ← →. Exceptions override single pairs. Pixels that touch show red.
 - Check both previews before you commit.
 
 ## Charset
 
-Printable ASCII, Latin-1 letters plus Œ œ Š š Ž ž Č č Ÿ, curly quotes and dashes, `€ £ ¥ ¢`, `≠ ≤ ≥ ≈ ≡ ∞ λ`, arrows, checks, stars, hearts. No kerning yet.
+Printable ASCII, Latin-1 letters plus Œ œ Š š Ž ž Č č Ÿ, curly quotes and dashes, `€ £ ¥ ¢`, `≠ ≤ ≥ ≈ ≡ ∞ λ`, arrows, checks, stars, hearts. Kerning is drafted in `glyphs/kerning.mjs` but not built into the font yet.
 
 FalseType Mono adds box drawing (light, heavy, double, rounded corners), block elements and shades, and all 256 Braille patterns.
 
