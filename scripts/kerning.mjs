@@ -1,19 +1,23 @@
-// Kerning inputs for the proportional sheet, shared by `build-font.mjs` and `kern-editor.mjs`.
+// Kerning inputs for the proportional sheets, shared by `build-font.mjs` and `kern-editor.mjs`.
+import { existsSync } from 'node:fs'
 import { COMPOSED, EXTRA_GLYPHS } from '../glyphs/extra-glyphs.mjs'
+import { faceUrl } from './faces.mjs'
 import { kerningGroups } from './kerning-groups.mjs'
 
-const CAP_ROWS = 8
-export const KERNING_FILE = new URL('../glyphs/kerning.mjs', import.meta.url)
+/** FalseType's kerning file, or a size strike's when given its id. */
+export const kerningFile = (faceId) =>
+  faceId ? faceUrl(faceId, '-kerning.mjs') : new URL('../glyphs/kerning.mjs', import.meta.url)
 
-// Composed letters kern as their base, unless a bitmap in EXTRA_GLYPHS replaced them.
-const baseOf = Object.fromEntries(
-  Object.entries(COMPOSED)
-    .filter(([char]) => !(char in EXTRA_GLYPHS))
-    .map(([char, [base]]) => [char, base]),
-)
-
-/** The sheet's single characters as text bitmaps, read through `on(x, y)`, and their kerning groups. */
-export const sheetGlyphs = (meta, on) => {
+/**
+ * A sheet's single characters as text bitmaps, read through `on(x, y)`, and their kerning groups.
+ * Composed letters kern as their base unless `drawn` has a bitmap of their own.
+ */
+export const sheetGlyphs = (meta, on, drawn = EXTRA_GLYPHS) => {
+  const baseOf = Object.fromEntries(
+    Object.entries(COMPOSED)
+      .filter(([char]) => !(char in drawn))
+      .map(([char, [base]]) => [char, base]),
+  )
   const glyphs = meta.glyphs
     .filter((g) => [...g.char].length === 1)
     .map((g) => ({
@@ -23,11 +27,13 @@ export const sheetGlyphs = (meta, on) => {
         Array.from({ length: g.width }, (_, x) => (on(g.x + x, y) ? '#' : '.')).join(''),
       ),
     }))
-  return { glyphs, groups: kerningGroups(glyphs, { headroom: meta.baseline - CAP_ROWS, baseOf }) }
+  const headroom = meta.baseline - meta.capHeight
+  return { glyphs, groups: kerningGroups(glyphs, { headroom, baseOf }) }
 }
 
-/** `glyphs/kerning.mjs` as it is on disk now, even after an earlier import. */
-export const loadKerning = async () => {
-  const { KERNING, EXCEPTIONS } = await import(`${KERNING_FILE.href}?${Date.now()}`)
+/** A kerning file as it is on disk now, even after an earlier import; empty when there is none. */
+export const loadKerning = async (file) => {
+  if (!existsSync(file)) return { kerning: {}, exceptions: {} }
+  const { KERNING, EXCEPTIONS } = await import(`${file.href}?${Date.now()}`)
   return { kerning: KERNING, exceptions: EXCEPTIONS }
 }

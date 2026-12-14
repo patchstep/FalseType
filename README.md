@@ -47,6 +47,19 @@ It draws code ligatures for `->` `<-` `=>` `<=>` `==` `===` `!=` `!==` `>=` `<=`
 
 Box drawing, block elements and Braille fill the whole em, so they join between lines at `line-height: 1`.
 
+### Sizes
+
+Each size is drawn separately on its own em, so it stays crisp at its own multiples. Load each under its own family name, the same way as FalseType.
+
+| File | Family | Em | Crisp at | Caps, x-height |
+| --- | --- | --- | --- | --- |
+| `FalseType-Small.woff2` | `'FalseType Small'` | 9px | 9, 18, 27, 36px | 6, 4 |
+| `FalseType.woff2` | `'FalseType'` | 12px (9pt) | 9, 18, 27, 36pt | 8, 5 |
+| `FalseType-Text.woff2` | `'FalseType Text'` | 16px (12pt) | 12, 24, 36, 48, 72pt | 11, 7 |
+| `FalseType-Display.woff2` | `'FalseType Display'` | 24px (18pt) | 18, 36, 54, 72pt | 16, 10 |
+
+FalseType Display is bold, with 2 pixel strokes, for headings. Declare it with `font-weight: 700`. A point is 1⅓ pixels, so only point sizes divisible by 3 land on whole pixels; 10, 11 and 14pt blur in any bitmap font.
+
 ## Build
 
 ```sh
@@ -54,7 +67,7 @@ pnpm install
 pnpm build
 ```
 
-`build:sheet` turns `glyphs/extra-glyphs.mjs` plus the letters in `glyphs/sheet.png` into a sheet in code point order, then adds the redraws in `glyphs/mono-glyphs.mjs` to make `glyphs/mono-sheet.png`. It writes `glyphs/charset-preview@8x.png` and `glyphs/mono-preview@8x.png`. `build:font` traces each sheet into `dist/`.
+`build:sheet` turns `glyphs/extra-glyphs.mjs` plus the letters in `glyphs/sheet.png` into a sheet in code point order, then adds the redraws in `glyphs/mono-glyphs.mjs` to make `glyphs/mono-sheet.png`. It writes `glyphs/charset-preview@8x.png` and `glyphs/mono-preview@8x.png`. Each size in `glyphs/sizes/<id>.mjs` (listed in `scripts/faces.mjs`) becomes `glyphs/sizes/<id>-sheet.png` and `<id>-preview@8x.png`. `build:font` traces each sheet into `dist/`.
 
 The build is reproducible: the same sources give the same bytes. `pnpm check` builds and fails if `dist/` or `glyphs/` changed, which CI runs on every pull request. `pnpm lint` runs Biome.
 
@@ -67,7 +80,8 @@ Describe each change in a changeset with `pnpm changeset`. On `main`, pending ch
 - Letters: edit `glyphs/sheet.png` at 1:1, then `pnpm build`, which carries them into the mono sheet too.
 - Everything else: `glyphs/extra-glyphs.mjs`. `EXTRA_GLYPHS` are bitmaps, rows top to bottom in an 11 row frame from the cap top, `#` for ink. `COMPOSED` builds accented letters from a base letter and a mark in `MARKS`. A bitmap in `EXTRA_GLYPHS` wins over a composed one. Then `pnpm build`.
 - Mono: `glyphs/mono-glyphs.mjs`. `MONO_GLYPHS` redraws anything wider than 5 columns and gives narrow letters serifs, in the same frame. Every other character takes its FalseType glyph, centred in the cell. Accented letters compose from the mono base. `MONO_LIGATURES` are bitmaps as wide as their sequence. `MONO_CELLS` generates box drawing, blocks and Braille over the whole em.
-- Kerning: `pnpm kern` opens an editor at http://localhost:4870 that saves to `glyphs/kerning.mjs`. Glyphs whose left or right edges match pixel for pixel share a group, and accented letters join their base letter's group, so one pair kerns its whole group. Drag the right glyph or press ← →. Exceptions override single pairs. Pixels that touch show red. The size slider shows the proof and every glyph from 12px to 96px. Then `pnpm build`.
+- Sizes: `glyphs/sizes/<id>.mjs` exports `METRICS`, `GLYPHS` in the same bitmap format, rows from the cap top, and `MARKS`. Accented letters compose from its own marks.
+- Kerning: `pnpm kern` opens an editor at http://localhost:4870 that saves to `glyphs/kerning.mjs`, or `glyphs/sizes/<id>-kerning.mjs` for a size picked in its Face menu. Glyphs whose left or right edges match pixel for pixel share a group, and accented letters join their base letter's group, so one pair kerns its whole group. Drag the right glyph or press ← →. Exceptions override single pairs. Pixels that touch show red. The size slider shows the proof and every glyph at 1 to 8 times the em. Then `pnpm build`.
 - Check both previews before you commit.
 
 ## Charset

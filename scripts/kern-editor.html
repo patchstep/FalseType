@@ -37,7 +37,8 @@
         min-height: 100vh;
       }
       button,
-      input {
+      input,
+      select {
         font: inherit;
         color: inherit;
       }
@@ -66,6 +67,14 @@
       aside label {
         display: block;
         color: var(--muted);
+      }
+      aside select {
+        width: 100%;
+        height: 36px;
+        margin: 0 0 24px;
+        padding: 0 6px;
+        background: var(--raised);
+        border: 1px solid var(--line);
       }
       aside input {
         width: 100%;
@@ -232,6 +241,8 @@
   </head>
   <body>
     <aside>
+      <label for="face">Face</label>
+      <select id="face"></select>
       <label for="add">Add a pair</label>
       <input id="add" maxlength="2" autocomplete="off" spellcheck="false" placeholder="AV" />
       <h2 id="pairs-heading">Pairs</h2>
@@ -276,8 +287,7 @@
       const STAGE_PAD = 4
       const MEMBER_SCALE = 4
       const LIST_SCALE = 2
-      // The font is drawn on a 12 pixel em, so sizes stay crisp in steps of 12px (9pt).
-      const EM_PX = 12
+      const FACE = new URLSearchParams(location.search).get('face') ?? 'regular'
       const PT_PER_PX = 0.75
       const MIN_KERN = -12
       const MAX_KERN = 12
@@ -286,7 +296,9 @@
       const SIZE_KEY = 'falsetype-kern-size'
       const DEFAULT_PROOF = 'WAVES Today Typography Voilà LYNX P.S. AVATAR Fjord yr. "Asking"'
 
-      const data = await (await fetch('/data')).json()
+      const data = await (await fetch(`/data?face=${FACE}`)).json()
+      // A face is drawn on an em of `data.em` pixels, so it stays crisp in steps of that many px.
+      const EM_PX = data.em
       const { groups, spacing } = data
       const glyph = new Map(data.glyphs.map((g) => [g.char, g]))
       const tables = { kerning: data.kerning, exceptions: data.exceptions }
@@ -295,6 +307,13 @@
       let selection = null
 
       const $ = (id) => document.getElementById(id)
+      const faceSelect = $('face')
+      faceSelect.replaceChildren(
+        ...(await (await fetch('/faces')).json()).map(({ id, family }) => new Option(family, id, false, id === FACE)),
+      )
+      faceSelect.addEventListener('change', () => {
+        location.search = `?face=${faceSelect.value}`
+      })
       const css = getComputedStyle(document.documentElement)
       const color = (name) => css.getPropertyValue(`--${name}`).trim()
       const chars = (pair) => [...pair]
@@ -554,7 +573,7 @@
         clearTimeout(saveTimer)
         saveTimer = setTimeout(async () => {
           try {
-            const res = await fetch('/kerning', { method: 'PUT', body: JSON.stringify(tables) })
+            const res = await fetch(`/kerning?face=${FACE}`, { method: 'PUT', body: JSON.stringify(tables) })
             if (!res.ok) throw new Error((await res.json()).error)
             $('status').textContent = ''
           } catch (error) {

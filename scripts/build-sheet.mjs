@@ -2,11 +2,13 @@
 // sheet, the bitmaps in `glyphs/extra-glyphs.mjs`, and letters composed from a base plus a mark.
 // Then build `glyphs/mono-sheet.png` and `mono-sheet.json` the same way, with the redraws from
 // `glyphs/mono-glyphs.mjs` winning and every glyph centred in a 6 pixel cell.
+// Then build `glyphs/sizes/<id>-sheet.png` for each size strike from its own drawing.
 // Run `npm run build:sheet`. Writes a dark 8x preview of each sheet beside them.
 import { readFileSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { COMPOSED, EXTRA_GLYPHS, MARKS } from '../glyphs/extra-glyphs.mjs'
 import { MONO_CELLS, MONO_GLYPHS, MONO_LIGATURES } from '../glyphs/mono-glyphs.mjs'
+import { loadFaces } from './faces.mjs'
 
 // Sheet rows: 3 of headroom for marks over capitals, 8 of capitals, 3 of descender. Bitmaps in the
 // glyph files are written in the 11 row frame that starts at the cap top, except `MONO_CELLS`, which
@@ -19,6 +21,13 @@ const BASELINE = HEADROOM + CAP_ROWS
 const X_HEIGHT_TOP = BASELINE - 5
 const EM_TOP = BASELINE - 10
 const MONO_CELL = 6
+const REGULAR = {
+  headroom: HEADROOM,
+  capHeight: CAP_ROWS,
+  baseline: BASELINE,
+  xHeightTop: X_HEIGHT_TOP,
+  lineHeight: LINE_HEIGHT,
+}
 
 const here = (file) => new URL(file, import.meta.url).pathname
 const meta = JSON.parse(readFileSync(here('../glyphs/sheet.json'), 'utf8'))
@@ -29,12 +38,12 @@ const existing = new Map(meta.glyphs.map((g) => [g.char, g]))
 // An older sheet without headroom shifts down when read.
 const readOffset = LINE_HEIGHT - meta.lineHeight
 
-const blank = (width) =>
-  Array.from({ length: LINE_HEIGHT }, () => Array.from({ length: width }, () => false))
+const blank = (width, lineHeight = LINE_HEIGHT) =>
+  Array.from({ length: lineHeight }, () => Array.from({ length: width }, () => false))
 
-const fromBitmap = (rows, top) => {
+const fromBitmap = (rows, top, lineHeight = LINE_HEIGHT) => {
   const width = Math.max(...rows.map((row) => row.length))
-  const cell = blank(width)
+  const cell = blank(width, lineHeight)
   rows.forEach((row, y) => {
     for (let x = 0; x < row.length; x++) if (row[x] === '#') cell[top + y][x] = true
   })
@@ -84,6 +93,15 @@ const compose = (baseCell, markRows, top) => {
   return cell
 }
 
+/** A base with its mark: a cedilla hangs from the baseline, others sit over the body in `frame`. */
+const withMark = (char, base, mark, markName, frame) => {
+  if (markName === 'cedilla') return compose(base, mark, frame.baseline)
+  const isCapital = char === char.toUpperCase() && char !== char.toLowerCase()
+  const bodyTop = isCapital ? frame.headroom : frame.xHeightTop
+  // Two rows of mark, one empty row, then the body. A three row mark takes the gap row too.
+  return compose(base, mark, bodyTop - 1 - mark.length + (mark.length === 3 ? 1 : 0))
+}
+
 /** A glyph's cell. Mono redraws win when `mono` is set, and composed letters use mono bases. */
 const cellOf = (char, mono) => {
   if (mono && MONO_GLYPHS[char] !== undefined) return fromBitmap(MONO_GLYPHS[char], HEADROOM)
@@ -92,13 +110,7 @@ const cellOf = (char, mono) => {
   const composed = COMPOSED[char]
   if (composed !== undefined) {
     const [baseChar, markName] = composed
-    const base = cellOf(baseChar, mono)
-    const mark = MARKS[markName]
-    if (markName === 'cedilla') return compose(base, mark, BASELINE)
-    const bodyTop =
-      char === char.toUpperCase() && char !== char.toLowerCase() ? HEADROOM : X_HEIGHT_TOP
-    // Two rows of mark, one empty row, then the body. A three row mark takes the gap row too.
-    return compose(base, mark, bodyTop - 1 - mark.length + (mark.length === 3 ? 1 : 0))
+    return withMark(char, cellOf(baseChar, mono), MARKS[markName], markName, REGULAR)
   }
   const known = existing.get(char)
   if (known !== undefined) return fromSheet(known)
@@ -138,9 +150,10 @@ const stamp = (image, width, rows, ox, oy) => {
  * Write a sheet, its JSON and an 8x preview on a grid of `slot` pixel columns. Cells sit `spacing`
  * apart in the font.
  */
-const writeSheet = async (name, preview, cells, spacing, slot) => {
+const writeSheet = async (name, preview, cells, spacing, slot, frame = REGULAR) => {
+  const { lineHeight, baseline, capHeight } = frame
   const sheetWidth = cells.reduce((sum, c) => sum + c.rows[0].length + 1, 0) + 1
-  const sheet = Buffer.alloc(sheetWidth * LINE_HEIGHT * 4, 0)
+  const sheet = Buffer.alloc(sheetWidth * lineHeight * 4, 0)
   const glyphs = []
   let x = 0
   for (const cell of cells) {
@@ -149,18 +162,18 @@ const writeSheet = async (name, preview, cells, spacing, slot) => {
     glyphs.push({ char: cell.char, x, width })
     x += width + 1
   }
-  const raw = { raw: { width: sheetWidth, height: LINE_HEIGHT, channels: 4 } }
+  const raw = { raw: { width: sheetWidth, height: lineHeight, channels: 4 } }
   await sharp(sheet, raw)
     .png()
     .toFile(here(`../glyphs/${name}.png`))
   writeFileSync(
     here(`../glyphs/${name}.json`),
-    `${JSON.stringify({ lineHeight: LINE_HEIGHT, baseline: BASELINE, spacing, glyphs }, null, 2)}\n`,
+    `${JSON.stringify({ lineHeight, baseline, capHeight, spacing, glyphs }, null, 2)}\n`,
   )
 
   // Preview at 8x on a 16 slot grid. A glyph wider than a slot takes as many slots as it needs.
   const columns = 16
-  const cellH = LINE_HEIGHT + 2
+  const cellH = lineHeight + 2
   const placed = []
   let at = 0
   for (const cell of cells) {
@@ -179,7 +192,7 @@ const writeSheet = async (name, preview, cells, spacing, slot) => {
     .resize({ width: w * 8, kernel: 'nearest' })
     .png()
     .toFile(here(`../glyphs/${preview}`))
-  console.log(`${name}: ${glyphs.length} glyphs, ${sheetWidth}x${LINE_HEIGHT}`)
+  console.log(`${name}: ${glyphs.length} glyphs, ${sheetWidth}x${lineHeight}`)
 }
 
 await writeSheet(
@@ -205,3 +218,49 @@ await writeSheet(
   0,
   MONO_CELL + 1,
 )
+
+/**
+ * A strike's sheet frame: headroom for its tallest mark over capitals, then caps, then the deepest
+ * row any glyph reaches.
+ */
+const frameOf = ({ METRICS, GLYPHS, MARKS = {} }) => {
+  const markRows = Object.values(MARKS).map((mark) => (mark.length === 3 ? 3 : mark.length + 1))
+  const headroom = Math.max(1, ...markRows)
+  const baseline = headroom + METRICS.capHeight
+  const rows = Math.max(
+    METRICS.capHeight + METRICS.descender,
+    ...Object.values(GLYPHS).map((g) => g.length),
+  )
+  return {
+    headroom,
+    capHeight: METRICS.capHeight,
+    baseline,
+    xHeightTop: baseline - METRICS.xHeight,
+    lineHeight: headroom + rows,
+  }
+}
+
+/** A strike's cell for `char`, composing accents from its own marks; null when it lacks the parts. */
+const faceCell = (face, frame, char) => {
+  const drawn = face.GLYPHS[char]
+  if (drawn !== undefined) return fromBitmap(drawn, frame.headroom, frame.lineHeight)
+  const [baseChar, markName] = COMPOSED[char] ?? []
+  const mark = face.MARKS?.[markName]
+  const base = mark && faceCell(face, frame, baseChar)
+  return base ? withMark(char, base, mark, markName, frame) : null
+}
+
+for (const face of await loadFaces()) {
+  const frame = frameOf(face)
+  const cells = chars.map((char) => ({ char, rows: faceCell(face, frame, char) }))
+  const missing = cells.filter((cell) => !cell.rows).map((cell) => cell.char)
+  if (missing.length) console.log(`${face.id}: not drawn yet: ${missing.join('')}`)
+  await writeSheet(
+    `sizes/${face.id}-sheet`,
+    `sizes/${face.id}-preview@8x.png`,
+    cells.filter((cell) => cell.rows),
+    face.METRICS.spacing,
+    face.METRICS.em + 1,
+    frame,
+  )
+}
