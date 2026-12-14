@@ -7,6 +7,14 @@ const FACES = [
   { id: 'small', family: 'FalseType Small', file: 'FalseType-Small' },
   { id: 'text', family: 'FalseType Text', file: 'FalseType-Text' },
   { id: 'display', family: 'FalseType Display', file: 'FalseType-Display', bold: true },
+  { id: 'italic', family: 'FalseType', file: 'FalseType-Italic', italic: true },
+  {
+    id: 'condensed',
+    family: 'FalseType Condensed',
+    file: 'FalseType-Condensed',
+    width: 'condensed',
+  },
+  { id: 'wide', family: 'FalseType Wide', file: 'FalseType-Wide', width: 'expanded' },
 ]
 
 export const faceUrl = (id, suffix = '') =>
