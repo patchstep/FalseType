@@ -4,7 +4,9 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import opentype from 'opentype.js'
 import sharp from 'sharp'
 import wawoff2 from 'wawoff2'
-import { loadKerning, sheetGlyphs } from './kerning.mjs'
+import { EXTRA_GLYPHS } from '../glyphs/extra-glyphs.mjs'
+import { loadFaces } from './faces.mjs'
+import { kerningFile, loadKerning, sheetGlyphs } from './kerning.mjs'
 import { kerningLookup } from './kerning-groups.mjs'
 
 // One font pixel is 100 units of a 1200 unit em: 12 pixels per em, so 12px renders 1:1, 24px 2:1,
@@ -16,10 +18,13 @@ const UNIT = 100
 // their negative half-leading is counted, so FalseType shares a baseline with them at the same size.
 // Descenders reach one row below the em and marks over capitals one row above it; give clipped
 // containers a clip margin.
-const ASCENT = 10 * UNIT
-const DESCENT = 2 * UNIT
+const REGULAR_METRICS = { em: 12, ascent: 10, descent: 2 }
 const PANOSE_LATIN_TEXT = 2
 const PANOSE_MONOSPACED = 9
+const BOLD_WEIGHT = 700
+const FS_BOLD = 32
+const FS_REGULAR = 64
+const FS_USE_TYPO_METRICS = 128
 
 /** Trace a bitmap into closed rectilinear contours by cancelling shared pixel edges. */
 const trace = (on, meta, cellX, width) => {
@@ -84,7 +89,7 @@ const CREATED = Date.parse('2026-09-20T00:37:54Z') / 1000
  * `post.isFixedPitch`, which it always writes as 0 (macOS and Windows list a font as monospaced by
  * it). Then redo the checksums.
  */
-const patchTables = (otf, { fixedPitch }) => {
+const patchTables = (otf, { fixedPitch, bold }) => {
   const view = new DataView(otf.buffer, otf.byteOffset, otf.byteLength)
   const sum = (offset, length) => {
     let total = 0
@@ -110,6 +115,8 @@ const patchTables = (otf, { fixedPitch }) => {
   // head: checkSumAdjustment at 8, created at 20, modified at 28, each date a 64-bit count.
   const head = tables.get('head')
   view.setBigUint64(head.offset + 28, view.getBigUint64(head.offset + 20))
+  // macStyle at 44: bit 0 is bold.
+  if (bold) view.setUint16(head.offset + 44, view.getUint16(head.offset + 44) | 1)
   view.setUint32(head.offset + 8, 0)
   checksum(head)
   view.setUint32(head.offset + 8, (0xb1b0afba - sum(0, otf.length)) >>> 0)
@@ -234,9 +241,9 @@ const addTable = (otf, tag, data) => {
 }
 
 /** Every pair the kerning file moves, by glyph id, in font units. */
-const kernPairs = async (meta, on, glyphId) => {
-  const { glyphs, groups } = sheetGlyphs(meta, on)
-  const lookup = kerningLookup(await loadKerning(), groups)
+const kernPairs = async (meta, on, glyphId, kerning) => {
+  const { glyphs, groups } = sheetGlyphs(meta, on, kerning.drawn)
+  const lookup = kerningLookup(await loadKerning(kerning.file), groups)
   return glyphs
     .map((a) => [
       glyphId.get(a.char),
@@ -249,7 +256,17 @@ const kernPairs = async (meta, on, glyphId) => {
     .sort(([x], [y]) => x - y)
 }
 
-const build = async ({ sheet, familyName, file, mono }) => {
+const build = async ({
+  sheet,
+  familyName,
+  file,
+  mono = false,
+  bold = false,
+  metrics = REGULAR_METRICS,
+  kerning,
+}) => {
+  const ascent = metrics.ascent * UNIT
+  const descent = metrics.descent * UNIT
   const meta = JSON.parse(readFileSync(new URL(`../glyphs/${sheet}.json`, import.meta.url), 'utf8'))
   const { data, info } = await sharp(new URL(`../glyphs/${sheet}.png`, import.meta.url).pathname)
     .raw()
@@ -286,20 +303,21 @@ const build = async ({ sheet, familyName, file, mono }) => {
 
   const font = new opentype.Font({
     familyName,
-    styleName: 'Regular',
-    unitsPerEm: 12 * UNIT,
+    styleName: bold ? 'Bold' : 'Regular',
+    unitsPerEm: metrics.em * UNIT,
     createdTimestamp: CREATED,
-    ascender: ASCENT,
-    descender: -DESCENT,
+    ascender: ascent,
+    descender: -descent,
+    ...(bold && { weightClass: BOLD_WEIGHT }),
     glyphs,
     // Browsers disagree on which table to read. Chrome on macOS takes usWinAscent/usWinDescent, which
     // opentype.js would otherwise fill from the glyph extents, so set every table to the same numbers
     // and raise USE_TYPO_METRICS so the typo pair wins where that flag is honoured.
     tables: {
       os2: {
-        usWinAscent: ASCENT,
-        usWinDescent: DESCENT,
-        fsSelection: 64 | 128,
+        usWinAscent: ascent,
+        usWinDescent: descent,
+        fsSelection: (bold ? FS_BOLD : FS_REGULAR) | FS_USE_TYPO_METRICS,
         ...(mono && { bFamilyType: PANOSE_LATIN_TEXT, bProportion: PANOSE_MONOSPACED }),
       },
     },
@@ -313,9 +331,10 @@ const build = async ({ sheet, familyName, file, mono }) => {
     })
 
   let otf = Buffer.from(font.toArrayBuffer())
-  // Mono never kerns: its columns stay aligned.
-  if (!mono) otf = addTable(otf, 'GPOS', gposKern(await kernPairs(meta, on, index)))
-  patchTables(otf, { fixedPitch: mono })
+  // Mono never kerns (no `kerning`): its columns stay aligned.
+  const pairs = kerning ? await kernPairs(meta, on, index, kerning) : []
+  if (pairs.length) otf = addTable(otf, 'GPOS', gposKern(pairs))
+  patchTables(otf, { fixedPitch: mono, bold })
   writeFileSync(new URL(`../dist/${file}.otf`, import.meta.url), otf)
   writeFileSync(
     new URL(`../dist/${file}.woff2`, import.meta.url),
@@ -324,10 +343,24 @@ const build = async ({ sheet, familyName, file, mono }) => {
   console.log(file, 'glyphs', glyphs.length, 'otf bytes', otf.length)
 }
 
-await build({ sheet: 'sheet', familyName: 'FalseType', file: 'FalseType', mono: false })
+await build({
+  sheet: 'sheet',
+  familyName: 'FalseType',
+  file: 'FalseType',
+  kerning: { file: kerningFile(), drawn: EXTRA_GLYPHS },
+})
 await build({
   sheet: 'mono-sheet',
   familyName: 'FalseType Mono',
   file: 'FalseType-Mono',
   mono: true,
 })
+for (const face of await loadFaces())
+  await build({
+    sheet: `sizes/${face.id}-sheet`,
+    familyName: face.family,
+    file: face.file,
+    bold: face.bold,
+    metrics: face.METRICS,
+    kerning: { file: kerningFile(face.id), drawn: face.GLYPHS },
+  })
