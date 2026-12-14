@@ -199,6 +199,26 @@
       #proof canvas {
         margin-bottom: 24px;
       }
+      .size {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 24px;
+      }
+      #size {
+        width: 288px;
+        accent-color: var(--accent);
+      }
+      #size-value {
+        min-width: 120px;
+        font-variant-numeric: tabular-nums;
+      }
+      #charset {
+        display: flex;
+        flex-wrap: wrap;
+        row-gap: 0;
+        margin: 0 0 36px;
+      }
       .empty {
         color: var(--muted);
       }
@@ -240,7 +260,14 @@
         <input id="proof-text" aria-label="Proof text" spellcheck="false" />
         <label><input type="checkbox" id="kerning-on" checked /> Kerning</label>
       </div>
+      <div class="size">
+        <label for="size">Size</label>
+        <input type="range" id="size" min="1" max="8" step="1" value="2" />
+        <output id="size-value" for="size"></output>
+      </div>
       <div id="proof"></div>
+      <h2>Charset</h2>
+      <div id="charset" role="img" aria-label="Every glyph at the chosen size"></div>
     </main>
     <script type="module">
       import { contacts, groupPair, kerningLookup } from '/kerning-groups.mjs'
@@ -249,11 +276,14 @@
       const STAGE_PAD = 4
       const MEMBER_SCALE = 4
       const LIST_SCALE = 2
-      const PROOF_SCALES = [1, 2, 3]
+      // The font is drawn on a 12 pixel em, so sizes stay crisp in steps of 12px (9pt).
+      const EM_PX = 12
+      const PT_PER_PX = 0.75
       const MIN_KERN = -12
       const MAX_KERN = 12
       const SAVE_DELAY = 250
       const PROOF_KEY = 'falsetype-kern-proof'
+      const SIZE_KEY = 'falsetype-kern-size'
       const DEFAULT_PROOF = 'WAVES Today Typography Voilà LYNX P.S. AVATAR Fjord yr. "Asking"'
 
       const data = await (await fetch('/data')).json()
@@ -482,15 +512,28 @@
       const renderProof = () => {
         const text = $('proof-text').value
         const kerned = $('kerning-on').checked
+        const size = Number($('size').value)
+        const px = size * EM_PX
+        $('size-value').textContent = `${px}px · ${px * PT_PER_PX}pt`
+        // Actual size first, then the chosen size.
         $('proof').replaceChildren(
-          ...PROOF_SCALES.map((scale) => {
+          ...[...new Set([1, size])].map((scale) => {
             const { items, width } = layout(text, kerned, 1)
             const canvas = document.createElement('canvas')
             canvas.setAttribute('role', 'img')
-            canvas.setAttribute('aria-label', `${text} at ${scale}x`)
+            canvas.setAttribute('aria-label', `${text} at ${scale * EM_PX}px`)
             draw(canvas, items, width + 1, scale)
             return canvas
           }),
+        )
+        $('charset').replaceChildren(
+          ...data.glyphs
+            .filter((g) => g.char.trim())
+            .map((g) => {
+              const canvas = document.createElement('canvas')
+              draw(canvas, [{ char: g.char, x: 0 }], g.width + spacing, size)
+              return canvas
+            }),
         )
       }
 
@@ -610,6 +653,16 @@
         renderProof()
       })
       $('kerning-on').addEventListener('change', renderProof)
+      const sizeInput = $('size')
+      try {
+        sizeInput.value = localStorage.getItem(SIZE_KEY) ?? sizeInput.value
+      } catch {}
+      sizeInput.addEventListener('input', () => {
+        try {
+          localStorage.setItem(SIZE_KEY, sizeInput.value)
+        } catch {}
+        renderProof()
+      })
 
       const first = Object.keys(tables.kerning).sort()[0]
       if (first) selection = { pair: first, member: first }
