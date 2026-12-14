@@ -9,6 +9,7 @@ FalseType is Mia's bitmap font, shipped as whole-pixel outlines so it renders cr
 - FalseType: proportional, one weight, Latin-1 plus common symbols.
 - FalseType Mono: the same drawing on a 6 pixel cell, with code ligatures, box drawing, block elements and Braille.
 - Sizes, each its own family: Small 9px, FalseType 12px, Text 16px (12pt), Display 24px bold (18pt). Full Latin-1 charset in each.
+- FalseType Italic (script forms), Condensed and Wide at 12px, in the FalseType family through `font-style` and `font-stretch`.
 - FalseType kerns from `glyphs/kerning.mjs`, edited in `pnpm kern`. Mono never kerns.
 
 ## Decisions

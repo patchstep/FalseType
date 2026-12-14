@@ -35,7 +35,17 @@ Sizes that stay on the pixel grid are multiples of 12px: 0.75rem, 1.5rem, 2.25re
 
 FalseType kerns in whole pixels, so kerned pairs stay on the grid. FalseType Mono never kerns.
 
-There is one weight and no italic. `font-synthesis: none` stops the browser faking them.
+`font-synthesis: none` stops the browser faking a bold or italic FalseType lacks.
+
+### Italic, Condensed and Wide
+
+`FalseType-Italic.woff2`, `FalseType-Condensed.woff2` and `FalseType-Wide.woff2` are the 12px font as a real italic (script `g f e k v w y z &`, exit strokes on `a d h i l m n t u`, leaning one pixel every four rows) and in two widths. Declare them under the same family so `<em>` and `font-stretch` pick them:
+
+```css
+@font-face { font-family: 'FalseType'; src: url('/fonts/FalseType-Italic.woff2') format('woff2'); font-style: italic; }
+@font-face { font-family: 'FalseType'; src: url('/fonts/FalseType-Condensed.woff2') format('woff2'); font-stretch: condensed; }
+@font-face { font-family: 'FalseType'; src: url('/fonts/FalseType-Wide.woff2') format('woff2'); font-stretch: expanded; }
+```
 
 Caps are 8 pixels, x-height 5, descenders 3. The em is 12 pixels with the baseline 10 down, so at `line-height: 1` the baseline lands where Arial's or Archivo's does at the same size.
 
