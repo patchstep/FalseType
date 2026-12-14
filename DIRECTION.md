@@ -8,7 +8,7 @@ FalseType is Mia's bitmap font, shipped as whole-pixel outlines so it renders cr
 
 - FalseType: proportional, one weight, Latin-1 plus common symbols.
 - FalseType Mono: the same drawing on a 6 pixel cell, with code ligatures, box drawing, block elements and Braille.
-- Kerning: drafted in `pnpm kern`, not built into the font yet.
+- FalseType kerns from `glyphs/kerning.mjs`, edited in `pnpm kern`. Mono never kerns.
 
 ## Decisions
 

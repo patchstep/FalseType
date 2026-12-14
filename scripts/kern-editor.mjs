@@ -3,13 +3,10 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import sharp from 'sharp'
-import { COMPOSED, EXTRA_GLYPHS } from '../glyphs/extra-glyphs.mjs'
-import { kerningGroups } from './kerning-groups.mjs'
+import { KERNING_FILE, loadKerning, sheetGlyphs } from './kerning.mjs'
 
 const PORT = Number(process.env.PORT ?? 4870)
-const CAP_ROWS = 8
 const here = (file) => new URL(file, import.meta.url)
-const KERNING_FILE = here('../glyphs/kerning.mjs')
 
 /** The proportional sheet as text bitmaps, plus its kerning groups. */
 const loadSheet = async () => {
@@ -17,23 +14,8 @@ const loadSheet = async () => {
   const { data, info } = await sharp(here('../glyphs/sheet.png').pathname)
     .raw()
     .toBuffer({ resolveWithObject: true })
-  const glyphs = meta.glyphs
-    .filter((g) => [...g.char].length === 1)
-    .map((g) => ({
-      char: g.char,
-      width: g.width,
-      rows: Array.from({ length: meta.lineHeight }, (_, y) =>
-        Array.from({ length: g.width }, (_, x) =>
-          data[(y * info.width + g.x + x) * 4 + 3] > 0 ? '#' : '.',
-        ).join(''),
-      ),
-    }))
-  const baseOf = Object.fromEntries(
-    Object.entries(COMPOSED)
-      .filter(([char]) => !(char in EXTRA_GLYPHS))
-      .map(([char, [base]]) => [char, base]),
-  )
-  const groups = kerningGroups(glyphs, { headroom: meta.baseline - CAP_ROWS, baseOf })
+  const on = (x, y) => data[(y * info.width + x) * 4 + 3] > 0
+  const { glyphs, groups } = sheetGlyphs(meta, on)
   return {
     lineHeight: meta.lineHeight,
     baseline: meta.baseline,
@@ -41,11 +23,6 @@ const loadSheet = async () => {
     glyphs,
     groups,
   }
-}
-
-const loadKerning = async () => {
-  const { KERNING, EXCEPTIONS } = await import(`${KERNING_FILE.href}?${Date.now()}`)
-  return { kerning: KERNING, exceptions: EXCEPTIONS }
 }
 
 /** An object key as Biome formats it: bare when it can be, quoted otherwise. */
