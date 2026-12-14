@@ -22,7 +22,12 @@ const REGULAR_METRICS = { em: 12, ascent: 10, descent: 2 }
 const PANOSE_LATIN_TEXT = 2
 const PANOSE_MONOSPACED = 9
 const BOLD_WEIGHT = 700
+const FS_ITALIC = 1
 const FS_BOLD = 32
+// Italics lean one pixel every four rows.
+const ITALIC_ANGLE = (Math.atan(1 / 4) * 180) / Math.PI
+// OS/2 usWidthClass: 3 is condensed (75%), 5 normal, 7 expanded (125%).
+const WIDTH_CLASS = { condensed: 3, normal: 5, expanded: 7 }
 const FS_REGULAR = 64
 const FS_USE_TYPO_METRICS = 128
 
@@ -89,7 +94,7 @@ const CREATED = Date.parse('2026-09-20T00:37:54Z') / 1000
  * `post.isFixedPitch`, which it always writes as 0 (macOS and Windows list a font as monospaced by
  * it). Then redo the checksums.
  */
-const patchTables = (otf, { fixedPitch, bold }) => {
+const patchTables = (otf, { fixedPitch, bold, italic }) => {
   const view = new DataView(otf.buffer, otf.byteOffset, otf.byteLength)
   const sum = (offset, length) => {
     let total = 0
@@ -109,14 +114,17 @@ const patchTables = (otf, { fixedPitch, bold }) => {
     view.setUint32(table.entry + 4, sum(table.offset, Math.ceil(table.length / 4) * 4))
 
   const post = tables.get('post')
+  // italicAngle at 4, a 16.16 fixed number of degrees, negative leaning right.
+  if (italic) view.setInt32(post.offset + 4, Math.round(-ITALIC_ANGLE * 0x10000))
   view.setUint32(post.offset + 12, fixedPitch ? 1 : 0)
   checksum(post)
 
   // head: checkSumAdjustment at 8, created at 20, modified at 28, each date a 64-bit count.
   const head = tables.get('head')
   view.setBigUint64(head.offset + 28, view.getBigUint64(head.offset + 20))
-  // macStyle at 44: bit 0 is bold.
-  if (bold) view.setUint16(head.offset + 44, view.getUint16(head.offset + 44) | 1)
+  // macStyle at 44: bit 0 is bold, bit 1 italic.
+  const macStyle = (bold ? 1 : 0) | (italic ? 2 : 0)
+  view.setUint16(head.offset + 44, view.getUint16(head.offset + 44) | macStyle)
   view.setUint32(head.offset + 8, 0)
   checksum(head)
   view.setUint32(head.offset + 8, (0xb1b0afba - sum(0, otf.length)) >>> 0)
@@ -262,6 +270,8 @@ const build = async ({
   file,
   mono = false,
   bold = false,
+  italic = false,
+  width = 'normal',
   metrics = REGULAR_METRICS,
   kerning,
 }) => {
@@ -303,7 +313,7 @@ const build = async ({
 
   const font = new opentype.Font({
     familyName,
-    styleName: bold ? 'Bold' : 'Regular',
+    styleName: bold ? 'Bold' : italic ? 'Italic' : 'Regular',
     unitsPerEm: metrics.em * UNIT,
     createdTimestamp: CREATED,
     ascender: ascent,
@@ -317,7 +327,12 @@ const build = async ({
       os2: {
         usWinAscent: ascent,
         usWinDescent: descent,
-        fsSelection: (bold ? FS_BOLD : FS_REGULAR) | FS_USE_TYPO_METRICS,
+        fsSelection:
+          (bold ? FS_BOLD : 0) |
+          (italic ? FS_ITALIC : 0) |
+          (bold || italic ? 0 : FS_REGULAR) |
+          FS_USE_TYPO_METRICS,
+        usWidthClass: WIDTH_CLASS[width],
         ...(mono && { bFamilyType: PANOSE_LATIN_TEXT, bProportion: PANOSE_MONOSPACED }),
       },
     },
@@ -334,7 +349,7 @@ const build = async ({
   // Mono never kerns (no `kerning`): its columns stay aligned.
   const pairs = kerning ? await kernPairs(meta, on, index, kerning) : []
   if (pairs.length) otf = addTable(otf, 'GPOS', gposKern(pairs))
-  patchTables(otf, { fixedPitch: mono, bold })
+  patchTables(otf, { fixedPitch: mono, bold, italic })
   writeFileSync(new URL(`../dist/${file}.otf`, import.meta.url), otf)
   writeFileSync(
     new URL(`../dist/${file}.woff2`, import.meta.url),
@@ -361,6 +376,8 @@ for (const face of await loadFaces())
     familyName: face.family,
     file: face.file,
     bold: face.bold,
+    italic: face.italic,
+    width: face.width,
     metrics: face.METRICS,
     kerning: { file: kerningFile(face.id), drawn: face.GLYPHS },
   })
