@@ -8,6 +8,7 @@ FalseType is Mia's bitmap font, shipped as whole-pixel outlines so it renders cr
 
 - FalseType: proportional, one weight, Latin-1 plus common symbols.
 - FalseType Mono: the same drawing on a 6 pixel cell, with code ligatures, box drawing, block elements and Braille.
+- Sizes, each its own family: Small 9px, FalseType 12px, Text 16px (12pt), Display 24px bold (18pt). Full Latin-1 charset in each.
 - FalseType kerns from `glyphs/kerning.mjs`, edited in `pnpm kern`. Mono never kerns.
 
 ## Decisions
@@ -16,3 +17,5 @@ FalseType is Mia's bitmap font, shipped as whole-pixel outlines so it renders cr
 - Mono only redraws glyphs that don't fit or need serifs; everything else comes from the proportional font, so the two stay one family.
 - Code ligatures are single glyphs as wide as their sequence, under `liga`, so columns stay aligned.
 - Kerning groups come from the pixels: glyphs whose edge matches pixel for pixel share a group, and accented letters take their base's. Values are set by hand in the kerning editor, in whole pixels.
+- Sizes are separate hand drawings on their own em, not scaled copies, and each ships as its own family. Ems were chosen so their multiples land on common point sizes: 16px covers 12, 24, 36, 48 and 72pt. Point sizes not divisible by 3 cannot be crisp.
+- Display is bold (2px strokes) for headings. A thin 18px Display and a 10px Small were drawn and dropped.
